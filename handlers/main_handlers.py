@@ -41,7 +41,7 @@ from services.region_service import REGION_SERVICE
 from handlers.security import authorize_character, can_view_session
 from handlers.keyboards import (
     main_menu_keyboard, profile_keyboard, character_creation_keyboard,
-    specialization_keyboard, combat_menu_keyboard, combat_logs_keyboard, bank_keyboard,
+    combat_menu_keyboard, combat_logs_keyboard, bank_keyboard,
     inventory_keyboard, skills_keyboard, missions_keyboard, shops_keyboard,
     shop_keyboard, shop_buy_keyboard, world_keyboard, gm_panel_keyboard,
     admin_panel_keyboard, audit_panel_keyboard, confirm_keyboard, pagination_keyboard,
@@ -49,7 +49,7 @@ from handlers.keyboards import (
     admin_chars_keyboard, admin_char_detail_keyboard, admin_type_keyboard,
     admin_items_keyboard, admin_item_detail_keyboard, admin_item_owners_keyboard
 )
-from config.game_config import Race, Specialization, STATS_CONFIG
+from config.game_config import Race, Specialization, STATS_CONFIG, type_labels
 
 
 def handle_errors(func):
@@ -106,7 +106,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             f"🌟 **Exelia Core**\n\n"
             f"خوش آمدی {user.first_name}!\n\n"
-            f"کاراکتر فعال: **{char.name}** ({char.race.value} {char.specialization.value})\n"
+            f"کاراکتر فعال: **{char.name}** ({char.race.value} | {type_labels(char.types)})\n"
             f"Level: {char.level} | Rank: {char.combat_rank.value}\n\n"
             f"از منوی زیر انتخاب کن:",
             reply_markup=main_menu_keyboard(user.id),
@@ -154,26 +154,23 @@ async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not PERMISSION_SERVICE.is_admin_or_above(user_id):
             await query.answer("⛔ فقط ادمین‌ها و Owner", show_alert=True)
             return
-        char_id = int(data.rsplit("_", 1)[-1])
-        await query.edit_message_text("تیپ موردنظر را برای این کاراکتر انتخاب کن:", reply_markup=admin_type_keyboard(char_id))
+        await show_admin_type_menu(query, int(data.rsplit("_", 1)[-1]))
         return
 
-    if data.startswith("admin_set_type_"):
-        if not PERMISSION_SERVICE.is_admin_or_above(user_id):
-            await query.answer("⛔ فقط ادمین‌ها و Owner", show_alert=True)
-            return
-        parts = data.split("_", 3)
+    if data.startswith("admin_type_"):
         try:
-            char_id = int(parts[3].split("_", 1)[0])
-            spec_str = data[len(f"admin_set_type_{char_id}_"):]
+            _, _, action, char_id_str, spec_str = data.split("_", 4)
+            char_id = int(char_id_str)
             spec = Specialization(spec_str)
-        except (ValueError, IndexError):
+            change = {"add": CHARACTER_SERVICE.add_type, "del": CHARACTER_SERVICE.remove_type}[action]
+        except (ValueError, KeyError):
             await query.answer("اطلاعات نامعتبر", show_alert=True)
             return
-        ok, message = CHARACTER_SERVICE.assign_specialization(char_id, spec, user_id)
-        await query.answer(message, show_alert=not ok)
-        if ok:
-            await show_admin_character_detail(query, user_id, char_id)
+        ok, message = change(char_id, spec, user_id)
+        if not ok:
+            await query.answer(message, show_alert=True)
+            return
+        await show_admin_type_menu(query, char_id, message)
         return
 
     if data == "profile":
@@ -475,6 +472,20 @@ async def show_main_menu(query, user_id: int):
     )
 
 
+async def show_admin_type_menu(query, character_id: int, notice: str = ""):
+    char = CHARACTER_SERVICE.get_character(character_id)
+    if not char:
+        await query.edit_message_text("کاراکتر یافت نشد")
+        return
+    types = char.types
+    prefix = f"✔️ {notice}\n\n" if notice else ""
+    await query.edit_message_text(
+        f"{prefix}تیپ‌های {char.name}: {type_labels(types)}\n"
+        "برای افزودن یا حذف، روی هر تیپ بزن:",
+        reply_markup=admin_type_keyboard(character_id, types),
+    )
+
+
 async def show_character_creation(query):
     await query.edit_message_text(
         "👤 **Create Character**\n\n"
@@ -487,6 +498,8 @@ async def show_character_creation(query):
 async def create_character(query, user_id: int, race: str):
     try:
         race_enum = Race(race)
+        if race_enum == Race.HUMAN:
+            raise ValueError("removed race")
         spec_enum = Specialization.UNASSIGNED
     except ValueError:
         await query.answer("ورودی نامعتبر", show_alert=True)
@@ -501,7 +514,7 @@ async def create_character(query, user_id: int, race: str):
         f"✅ **Character Created!**\n\n"
         f"Name: **{char.name}**\n"
         f"Race: **{char.race.value}** (Sylvaris: Yes)\n"
-        f"Type: **Not assigned yet**\n"
+        f"تیپ: **{type_labels(char.types)}**\n"
         f"Level: {char.level}\n"
         f"Combat Rank: {char.combat_rank.value}\n\n"
         f"Stats:\n"
@@ -547,7 +560,7 @@ async def show_character_profile(query, user_id: int, character_id: int):
     text = (
         f"👤 **{profile['name']}**\n"
         f"Race: {profile['race']} | Sylvaris: {'Yes' if profile['sylvaris'] else 'No'}\n"
-        f"Specialization: {profile['specialization']}\n\n"
+        f"تیپ‌ها: {type_labels(profile['types'])}\n\n"
         f"Level: {profile['level']} | XP: {profile['xp']}/{profile['xp_to_next']}\n"
         f"Combat Rank: {profile['combat_rank']} ({profile['combat_rank_label']})\n\n"
         f"{stats_text}\n"
@@ -777,9 +790,9 @@ async def show_skill_tree(query, character_id: int):
     if not char:
         return
 
-    tree = SKILL_SERVICE.get_skill_tree(char.specialization, char.race)
+    tree = SKILL_SERVICE.get_skill_tree(char.types, char.race)
 
-    text = f"🌳 **Skill Tree - {char.specialization.value}**\n\n"
+    text = f"🌳 **درخت مهارت - {type_labels(char.types)}**\n\n"
     for category, skills in tree.items():
         text += f"**{category}**\n"
         for skill in skills:

@@ -21,6 +21,21 @@ class Specialization(str, Enum):
     HEALER = "Healer"
 
 
+TYPE_LABELS = {
+    Specialization.UNASSIGNED: "تعیین‌نشده",
+    Specialization.THINKER: "متفکر",
+    Specialization.TECHNO_CONSTRUCTOR: "سازندهٔ فناور",
+    Specialization.WARRIOR: "جنگجو",
+    Specialization.HEALER: "درمانگر",
+}
+
+
+def type_labels(types) -> str:
+    """Persian, comma-separated display text for a list of types / type ids."""
+    labels = [TYPE_LABELS[Specialization(t)] for t in types if t != Specialization.UNASSIGNED]
+    return "، ".join(labels) or TYPE_LABELS[Specialization.UNASSIGNED]
+
+
 class CombatRank(str, Enum):
     D = "D"
     C = "C"

@@ -12,7 +12,6 @@ _LAZY_EXPORTS = {
     "main_menu_keyboard": ("handlers.keyboards", "main_menu_keyboard"),
     "profile_keyboard": ("handlers.keyboards", "profile_keyboard"),
     "character_creation_keyboard": ("handlers.keyboards", "character_creation_keyboard"),
-    "specialization_keyboard": ("handlers.keyboards", "specialization_keyboard"),
     "combat_menu_keyboard": ("handlers.keyboards", "combat_menu_keyboard"),
     "bank_keyboard": ("handlers.keyboards", "bank_keyboard"),
     "inventory_keyboard": ("handlers.keyboards", "inventory_keyboard"),

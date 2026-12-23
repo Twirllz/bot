@@ -9,7 +9,7 @@ skill/combat/mission) remain the source of truth for their own data.
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from config.game_config import STATS_CONFIG
+from config.game_config import STATS_CONFIG, type_labels
 from database.database import DB
 from services.character_service import CHARACTER_SERVICE
 from services.economy_service import ECONOMY_SERVICE
@@ -238,12 +238,12 @@ class CharacterProfileService:
                     "id": char.id,
                     "name": char.name,
                     "race": char.race.value,
-                    "specialization": char.specialization.value,
+                    "specialization": type_labels(char.types),
                 }
                 values = {**injected, **values}
                 base["labels"].update({
                     "id": "Character ID", "name": "Character Name",
-                    "race": "Race / Species", "specialization": "Specialization",
+                    "race": "Race / Species", "specialization": "تیپ‌ها",
                 })
                 base["readonly"] = ("id", "name", "race", "specialization")
             if section_code == "progression":

@@ -93,9 +93,9 @@ python bot.py
 ## Key Features
 
 ### Character Creation
-- 6 Races: Human, Elf, Dragon, Crystalline, Cyphra, Phantalis
+- 5 Races: Elf, Dragon, Crystalline, Syphra, Phantalis
 - All characters are Sylvaris (mandatory)
-- 4 Specializations: Thinker, Techno-Constructor, Warrior, Healer
+- 4 Types (assigned only by Admin/Owner, multiple per character): Thinker, Techno-Constructor, Warrior, Healer
 - 8 Base Stats with racial modifiers
 - Level progression with Stat/Skill points
 

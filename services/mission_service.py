@@ -381,7 +381,7 @@ class MissionService:
             if mission.required_races and char.race.value not in mission.required_races:
                 return False, f"{char.name} نژاد مجاز نیست"
 
-            if mission.required_specializations and char.specialization.value not in mission.required_specializations:
+            if mission.required_specializations and not any(t.value in mission.required_specializations for t in char.types):
                 return False, f"{char.name} تخصص مجاز نیست"
 
             for prereq in mission.prerequisite_missions:

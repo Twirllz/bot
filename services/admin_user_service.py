@@ -14,6 +14,7 @@ always re-validated inside the service before any data is returned.
 import math
 from typing import Any, Dict, Optional
 
+from config.game_config import type_labels
 from database.database import DB
 from services.permissions import PERMISSION_SERVICE, Permission
 
@@ -183,7 +184,9 @@ class AdminUserService:
 
         rows = DB.fetchall(
             """
-            SELECT c.id, c.name, c.telegram_id, c.race_id, c.specialization_id,
+            SELECT c.id, c.name, c.telegram_id, c.race_id,
+                   (SELECT GROUP_CONCAT(type_id) FROM character_types t
+                     WHERE t.character_id = c.id) AS type_ids,
                    c.level, c.combat_rank, c.is_active, c.is_dead,
                    COALESCE(a.balance, 0) AS balance_xel
               FROM characters c
@@ -200,7 +203,7 @@ class AdminUserService:
                 "name": r["name"],
                 "owner_id": r["telegram_id"],
                 "race": r["race_id"],
-                "specialization": r["specialization_id"],
+                "specialization": type_labels((r["type_ids"] or "").split(",") if r["type_ids"] else []),
                 "level": r["level"],
                 "rank": r["combat_rank"],
                 "is_dead": bool(r["is_dead"]),
@@ -379,9 +382,11 @@ def format_admin_character_detail(detail: Dict[str, Any]) -> str:
         "👤 **Character Detail**\n",
         "`{0}` — **{1}**\n".format(detail["id"], detail["name"]),
         "🪪 مالک: {0}\n".format(owner),
-        "🧬 نژاد: {0} | تخصص: {1} | رتبه: {2}".format(
+        "🧬 نژاد: {0} | تیپ‌ها: {1} | رتبه: {2}".format(
             detail["race_id"] or "-",
-            detail["specialization_id"] or "-", detail["combat_rank"] or "-",
+            type_labels(r["type_id"] for r in DB.fetchall(
+                "SELECT type_id FROM character_types WHERE character_id = ? ORDER BY assigned_at, rowid",
+                (detail["id"],))), detail["combat_rank"] or "-",
         ),
         "🎖 سطح: {0} (XP {1:,}) | وضعیت: {2}".format(
             detail["level"], detail["xp"], state,

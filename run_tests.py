@@ -33,6 +33,7 @@ MODULES = [
     "tests.test_damage_phase",
     "tests.test_resistance_phase",
     "tests.test_status_effects_phase",
+    "tests.test_character_types",
 ]
 
 

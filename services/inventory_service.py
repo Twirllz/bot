@@ -549,7 +549,7 @@ class InventoryService:
         if item.required_race and char.race.value not in item.required_race:
             return False, "نژاد شما مجاز به استفاده از این آیتم نیست"
 
-        if item.required_specialization and char.specialization.value not in item.required_specialization:
+        if item.required_specialization and not any(t.value in item.required_specialization for t in char.types):
             return False, "تخصص شما مجاز به استفاده از این آیتم نیست"
 
         slot = self._find_slot_for_item(item)

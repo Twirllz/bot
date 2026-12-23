@@ -5,7 +5,7 @@ from datetime import datetime
 
 from config.game_config import (
     Race, Specialization, CombatRank,
-    RACE_ATTRIBUTES, SPECIALIZATION_ATTRIBUTES,
+    RACE_ATTRIBUTES, SPECIALIZATION_ATTRIBUTES, TYPE_LABELS,
     STATS_CONFIG, GAME_CONFIG, RANK_LABELS
 )
 from database.database import DB
@@ -163,6 +163,16 @@ class Character:
         if self.combat_state.current_mana > self.combat_state.max_mana:
             self.combat_state.current_mana = self.combat_state.max_mana
 
+    @property
+    def types(self) -> List[Specialization]:
+        """All types of this character, oldest assignment first."""
+        rows = DB.fetchall(
+            "SELECT type_id FROM character_types WHERE character_id = ? "
+            "ORDER BY assigned_at, rowid",
+            (self.id,),
+        )
+        return [Specialization(r["type_id"]) for r in rows]
+
     def get_stat_with_race_mod(self, stat: str) -> int:
         base = self.stats.get(stat)
         race_attrs = RACE_ATTRIBUTES.get(self.race)
@@ -183,6 +193,7 @@ class Character:
             "race": self.race.value,
             "sylvaris": self.sylvaris,
             "specialization": self.specialization.value,
+            "types": [t.value for t in self.types],
             "level": self.level,
             "xp": self.xp,
             "xp_to_next": self.get_xp_to_next_level(),
@@ -365,8 +376,8 @@ class CharacterService:
         for name in names:
             skill_id = resolved.get(name)
             if skill_id is None:
-                LOGGER.warning(
-                    f"Starting skill {name!r} not found; skipping for character {character_id}"
+                LOGGER.system(
+                    f"Starting skill {name!r} not found; skipping for character {character_id}", level="WARNING"
                 )
                 continue
             DB.execute(
@@ -455,7 +466,7 @@ class CharacterService:
             result = DB.execute(
                 """
                 UPDATE characters SET
-                    name = ?, race_id = ?, sylvaris = ?, specialization_id = ?,
+                    name = ?, race_id = ?, sylvaris = ?,
                     level = ?, xp = ?, combat_rank = ?,
                     strength = ?, dexterity = ?, vigor = ?, stamina = ?,
                     intelligence = ?, mana = ?, faith = ?, luck = ?,
@@ -467,7 +478,7 @@ class CharacterService:
                 WHERE id = ?
                 """,
                 (
-                    character.name, character.race.value, int(character.sylvaris), character.specialization.value,
+                    character.name, character.race.value, int(character.sylvaris),
                     character.level, character.xp, character.combat_rank.value,
                     character.stats.strength, character.stats.dexterity, character.stats.vigor, character.stats.stamina,
                     character.stats.intelligence, character.stats.mana, character.stats.faith, character.stats.luck,
@@ -631,21 +642,51 @@ class CharacterService:
 
         return True, msg, leveled_up
 
-    def assign_specialization(self, character_id: int, specialization: Specialization, actor_id: int) -> tuple[bool, str]:
+    def add_type(self, character_id: int, specialization: Specialization, actor_id: int) -> tuple[bool, str]:
+        return self._change_type(character_id, specialization, actor_id, add=True)
+
+    def remove_type(self, character_id: int, specialization: Specialization, actor_id: int) -> tuple[bool, str]:
+        return self._change_type(character_id, specialization, actor_id, add=False)
+
+    def _change_type(self, character_id: int, specialization: Specialization,
+                     actor_id: int, add: bool) -> tuple[bool, str]:
+        if not PERMISSION_SERVICE.is_admin_or_above(actor_id):
+            return False, "فقط ادمین و Owner مجاز به تغییر تیپ هستند"
         if specialization == Specialization.UNASSIGNED:
             return False, "تیپ نامعتبر است"
+        label = TYPE_LABELS[specialization]
         with RESOURCE_LOCK.locked(("char", character_id)):
             char = self.get_character(character_id)
             if not char:
                 return False, "کاراکتر یافت نشد"
-            char.specialization = specialization
-            self.update_character(char)
-            self._unlock_starting_skills(character_id, specialization)
+            before = [t.value for t in char.types]
+            if add == (specialization.value in before):
+                return False, (f"{char.name} از قبل تیپ {label} را دارد" if add
+                               else f"{char.name} تیپ {label} را ندارد")
+            if add:
+                DB.execute(
+                    "INSERT INTO character_types (character_id, type_id, assigned_by) VALUES (?, ?, ?)",
+                    (character_id, specialization.value, actor_id),
+                )
+            else:
+                DB.execute(
+                    "DELETE FROM character_types WHERE character_id = ? AND type_id = ?",
+                    (character_id, specialization.value),
+                )
+            after = [t.value for t in char.types]
+            DB.execute(
+                "UPDATE characters SET specialization_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (after[0] if after else Specialization.UNASSIGNED.value, character_id),
+            )
+            if add:
+                self._unlock_starting_skills(character_id, specialization)
         LOGGER.character(
-            f"Character type assigned: {specialization.value}", actor_id=actor_id,
-            target_type="character", target_id=str(character_id),
+            f"Character type {'added' if add else 'removed'}: {specialization.value}",
+            actor_id=actor_id, target_type="character", target_id=str(character_id),
+            metadata={"before": before, "after": after},
         )
-        return True, f"تیپ {specialization.value} برای {char.name} ثبت شد"
+        verb = "اضافه شد" if add else "حذف شد"
+        return True, f"تیپ {label} برای {char.name} {verb}"
 
     def update_combat_rank(self, character_id: int, new_rank: CombatRank, actor_id: int) -> bool:
         with RESOURCE_LOCK.locked(("char", character_id)):

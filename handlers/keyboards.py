@@ -1,5 +1,5 @@
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from config.game_config import Race, Specialization
+from config.game_config import Race, Specialization, TYPE_LABELS
 from services.permissions import PERMISSION_SERVICE, Role
 
 
@@ -83,14 +83,6 @@ def character_creation_keyboard():
         keyboard.append(race_rows)
 
     keyboard.append([InlineKeyboardButton("🔙 Back", callback_data="main_menu")])
-    return InlineKeyboardMarkup(keyboard)
-
-
-def specialization_keyboard(race: str):
-    keyboard = []
-    for spec in Specialization:
-        keyboard.append([InlineKeyboardButton(spec.value, callback_data=f"create_spec_{race}_{spec.value}")])
-    keyboard.append([InlineKeyboardButton("🔙 Back", callback_data="create_character")])
     return InlineKeyboardMarkup(keyboard)
 
 
@@ -430,15 +422,24 @@ def admin_chars_keyboard(panel: dict):
 
 def admin_char_detail_keyboard(character_id: int):
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🧩 Assign Type", callback_data=f"admin_assign_type_{character_id}")],
-        [InlineKeyboardButton("🔙 Characters", callback_data="admin_chars")],
+        [InlineKeyboardButton("🧩 مدیریت تیپ‌ها", callback_data=f"admin_assign_type_{character_id}")],
+        [InlineKeyboardButton("🔙 کاراکترها", callback_data="admin_chars")],
     ])
 
 
-def admin_type_keyboard(character_id: int):
-    rows = [[InlineKeyboardButton(spec.value, callback_data=f"admin_set_type_{character_id}_{spec.value}")]
-            for spec in Specialization if spec != Specialization.UNASSIGNED]
-    rows.append([InlineKeyboardButton("🔙 Back", callback_data=f"admin_char_{character_id}")])
+def admin_type_keyboard(character_id: int, current_types):
+    """One toggle per type: ✅ = owned (tap removes), ➕ = not owned (tap adds)."""
+    rows = []
+    for spec in Specialization:
+        if spec == Specialization.UNASSIGNED:
+            continue
+        owned = spec in current_types
+        action = "del" if owned else "add"
+        rows.append([InlineKeyboardButton(
+            f"{'✅' if owned else '➕'} {TYPE_LABELS[spec]}",
+            callback_data=f"admin_type_{action}_{character_id}_{spec.value}",
+        )])
+    rows.append([InlineKeyboardButton("🔙 بازگشت", callback_data=f"admin_char_{character_id}")])
     return InlineKeyboardMarkup(rows)
 
 

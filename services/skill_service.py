@@ -216,11 +216,12 @@ class SkillService:
             """
             SELECT * FROM skills
             WHERE is_active = 1
-            AND (specialization_id IS NULL OR specialization_id = ?)
+            AND (specialization_id IS NULL OR specialization_id IN
+                 (SELECT type_id FROM character_types WHERE character_id = ?))
             AND (race_id IS NULL OR race_id = ?)
             AND required_level <= ?
             """,
-            (char.specialization.value, char.race.value, char.level)
+            (char.id, char.race.value, char.level)
         )
 
         available = []
@@ -310,13 +311,14 @@ class SkillService:
             (character_id,)
         )
 
-    def get_skill_tree(self, specialization: Specialization = None, race: Race = None) -> Dict[str, Any]:
+    def get_skill_tree(self, types: Optional[List[Specialization]] = None, race: Race = None) -> Dict[str, Any]:
         query = "SELECT * FROM skills WHERE is_active = 1"
         params = []
 
-        if specialization:
-            query += " AND (specialization_id = ? OR specialization_id IS NULL)"
-            params.append(specialization.value)
+        if types is not None:
+            marks = ",".join("?" * len(types))
+            query += f" AND (specialization_id IS NULL OR specialization_id IN ({marks}))"
+            params.extend(t.value for t in types)
 
         if race:
             query += " AND (race_id = ? OR race_id IS NULL)"

@@ -71,9 +71,46 @@ class Database:
         # Race display-name migration (legacy Cyphra -> Syphra).
         cursor.execute("UPDATE skills SET race_id = 'Syphra' WHERE race_id = 'Cyphra'")
 
+        self._migrate_character_types(cursor)
         self._migrate_constraints(cursor)
         self._migrate_race_base_stats(cursor)
         migrate_profile_schema(cursor)
+
+    def _migrate_character_types(self, cursor: sqlite3.Cursor):
+        """Many-to-many character <-> type, preserving the legacy single type.
+
+        ``characters.specialization_id`` stays as the "primary type" mirror.
+        The trigger covers every INSERT path; the backfill runs only once so a
+        later removal is never undone by a restart."""
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS character_types (
+                character_id INTEGER NOT NULL,
+                type_id TEXT NOT NULL,
+                assigned_by INTEGER,
+                assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (character_id, type_id),
+                FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE,
+                FOREIGN KEY (type_id) REFERENCES specializations(id)
+            )
+        """)
+        cursor.execute("""
+            CREATE TRIGGER IF NOT EXISTS trg_character_primary_type
+            AFTER INSERT ON characters
+            WHEN NEW.specialization_id != 'Unassigned'
+            BEGIN
+                INSERT OR IGNORE INTO character_types (character_id, type_id)
+                VALUES (NEW.id, NEW.specialization_id);
+            END
+        """)
+        key = "character_types_migrated"
+        if cursor.execute("SELECT 1 FROM system_settings WHERE key = ?", (key,)).fetchone():
+            return
+        cursor.execute("""
+            INSERT OR IGNORE INTO character_types (character_id, type_id)
+            SELECT id, specialization_id FROM characters
+            WHERE specialization_id != 'Unassigned'
+        """)
+        cursor.execute("INSERT INTO system_settings (key, value) VALUES (?, '1')", (key,))
 
     def _migrate_constraints(self, cursor: sqlite3.Cursor):
         """v3.1 (Phase 3/P11): the database is the last line of defense.
